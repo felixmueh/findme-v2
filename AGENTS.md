@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Reference `.agents/personal.md` for Felix's global engineering preferences.
+Felix's engineering preferences live in the home repo, `../AGENTS.md`. Instructions in this file override them when they conflict.
 
 ## Orientation
 
