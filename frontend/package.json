@@ -20,6 +20,7 @@
     "@testing-library/user-event": "^14.6.1",
     "@tsconfig/svelte": "^5.0.8",
     "@types/node": "^24.12.2",
+    "@types/three": "^0.187.0",
     "jsdom": "^29.1.1",
     "svelte": "^5.55.4",
     "svelte-check": "^4.4.6",
@@ -28,6 +29,7 @@
     "vitest": "^4.1.5"
   },
   "dependencies": {
-    "lucide-svelte": "^1.0.1"
+    "lucide-svelte": "^1.0.1",
+    "three": "^0.187.0"
   }
 }

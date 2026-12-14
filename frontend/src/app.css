@@ -55,7 +55,7 @@ button:disabled {
 
 .toolbar {
   display: grid;
-  grid-template-columns: 90px minmax(220px, 1fr) 210px minmax(260px, 360px) 98px 110px;
+  grid-template-columns: 90px minmax(220px, 1fr) 210px 232px minmax(260px, 360px) 98px 110px;
   gap: 8px;
   align-items: center;
   padding: 7px 10px;
@@ -96,6 +96,32 @@ button:disabled {
   color: var(--muted);
   background: transparent;
   border-color: var(--border);
+}
+
+.size-controls {
+  min-width: 0;
+  height: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 62px;
+  gap: 4px;
+  align-items: center;
+}
+
+.size-controls select,
+.size-controls input {
+  height: 32px;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--text);
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+.size-controls input[aria-invalid='true'] {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .grid-width-controls {
@@ -721,6 +747,42 @@ a:focus-visible {
   aspect-ratio: var(--selected-preview-aspect, 4 / 3);
   height: auto;
   max-height: calc(100vh - 52px - 430px);
+}
+
+.preview.model-preview {
+  width: 100%;
+  min-height: 0;
+  justify-self: stretch;
+  aspect-ratio: 1 / 1;
+  max-height: calc(100vh - 52px - 430px);
+  background: #2b2d31;
+}
+
+.model-viewer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.model-viewer:active {
+  cursor: grabbing;
+}
+
+.model-viewer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.model-viewer-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #d6d3d1;
+  font-size: 13px;
+  pointer-events: none;
 }
 
 .preview.audio-preview-shell {
@@ -1661,7 +1723,7 @@ button.folder-row.retained {
 
   .toolbar {
     grid-template-columns: 1fr;
-    grid-template-rows: repeat(6, auto);
+    grid-template-rows: repeat(7, auto);
   }
 
   .toolbar-batch-tag-bar {

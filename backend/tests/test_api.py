@@ -2346,3 +2346,20 @@ def test_model_assets_have_model_media_type_and_preview_file(tmp_path: Path) -> 
     assert preview("Rangers/Lonely.blend") is None
     box_id = assets["Props/Box.OBJ"]["asset_id"]
     assert preview("Props/Box.OBJ") == {"url": f"/api/assets/{box_id}/file", "format": "obj"}
+
+
+def test_batch_tag_search_scope_respects_size_range(tmp_path: Path) -> None:
+    client = _model_client(tmp_path, SIZED_MODELS)
+
+    response = client.post(
+        "/api/tags/batch",
+        json={
+            "scope": {"kind": "search", "q": "dragon", "min_size_bytes": 1000},
+            "add_tags": ["big"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["matched"] == 2
+    tagged = search_query(client, {"where": {"tag": "big"}}).json()
+    assert sorted(_card_filenames(tagged)) == ["dragon adult.stl", "dragon wyrm.stl"]

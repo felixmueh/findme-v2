@@ -106,6 +106,8 @@ class BatchTagsScope(BaseModel):
     view_directory: str | None = None
     search_session: str | None = None
     where: dict[str, Any] | None = None
+    min_size_bytes: int | None = Field(default=None, ge=0)
+    max_size_bytes: int | None = Field(default=None, ge=0)
 
 
 class BatchTagsRequest(BaseModel):
@@ -707,6 +709,8 @@ def create_app(
                 search_index,
                 media_type=None,
                 where=scope.where,
+                min_size_bytes=scope.min_size_bytes,
+                max_size_bytes=scope.max_size_bytes,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

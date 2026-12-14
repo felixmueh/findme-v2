@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import {
+    Box,
     Copy,
     Ban,
     Check,
@@ -36,6 +37,10 @@
   } from './lib/result-cards'
   import ProgressiveAssetImage from './lib/ProgressiveAssetImage.svelte'
   import SearchLaneTabs, { type SearchMode } from './lib/SearchLaneTabs.svelte'
+  import SizeControls, { type SizeFilter } from './lib/SizeControls.svelte'
+  import ModelViewer from './lib/ModelViewer.svelte'
+  import type { ModelFormat } from './lib/model-viewer'
+  import { formatBytes } from './lib/size-filter'
 
   type DirectoryNode = {
     id: number
@@ -126,6 +131,7 @@
       copy_path: ValueAction
       copy_foundryvtt_path: ValueAction
     }
+    model_preview: { url: string; format: ModelFormat } | null
   }
 
   type BatchTagResponse = {
@@ -166,6 +172,7 @@
 
   let query = $state('')
   let searchMode = $state<SearchMode>('strict')
+  let sizeFilter = $state<SizeFilter>({ sort: 'relevance', minSizeBytes: null, maxSizeBytes: null })
   let profiles = $state<SearchProfile[]>([])
   let profileSession = $state<SearchProfileSession | null>(null)
   let directories = $state<DirectoryNode[]>([])
@@ -326,6 +333,7 @@
     searchMode
     viewDirectoryKey
     activeTagFilterKey
+    sizeFilter
     const revision = ++searchRevision
     window.clearTimeout(debounceTimer)
     debounceTimer = window.setTimeout(() => {
@@ -446,6 +454,9 @@
     search_session: string
     search_revision?: number
     where?: TagWhereClause
+    sort?: SizeFilter['sort']
+    min_size_bytes?: number
+    max_size_bytes?: number
     directory_state_only?: boolean
     result_shape?: 'cards' | 'assets' | 'directories'
     limit?: number
@@ -458,6 +469,9 @@
     if (offset !== undefined) request.offset = offset
     const where = tagWhereClause()
     if (where) request.where = where
+    if (sizeFilter.sort !== 'relevance') request.sort = sizeFilter.sort
+    if (sizeFilter.minSizeBytes !== null) request.min_size_bytes = sizeFilter.minSizeBytes
+    if (sizeFilter.maxSizeBytes !== null) request.max_size_bytes = sizeFilter.maxSizeBytes
     if (viewDirectory) {
       request.view_source_id = viewDirectory.source_id
       request.view_directory = viewDirectory.path
@@ -836,6 +850,8 @@
         view_source_id: viewDirectory?.source_id ?? null,
         view_directory: viewDirectory?.path ?? null,
         where: tagWhereClause() ?? null,
+        min_size_bytes: sizeFilter.minSizeBytes,
+        max_size_bytes: sizeFilter.maxSizeBytes,
       },
       add_tags: [label],
     })
@@ -1207,6 +1223,7 @@
     if (asset.media_type === 'image') return ImageIcon
     if (asset.media_type === 'video') return Film
     if (asset.media_type === 'audio') return Volume2
+    if (asset.media_type === 'model') return Box
     return FileQuestion
   }
 
@@ -1318,6 +1335,7 @@
     return [
       formatDimensions(asset),
       formatDuration(asset.duration_seconds),
+      formatBytes(asset.size_bytes),
     ].filter(Boolean)
   }
 
@@ -2143,6 +2161,8 @@
       <SearchLaneTabs value={searchMode} onSelect={setSearchMode} />
     {/if}
 
+    <SizeControls onChange={(filter) => (sizeFilter = filter)} />
+
     <div class="profile-controls" role="group" aria-label="Search profile">
       <select aria-label="Search profile" value={profileSession?.active_profile_id ?? ''} onchange={selectProfile}>
         {#each profiles as profile}
@@ -2462,6 +2482,7 @@
             class="preview"
             class:media-preview={selected.asset.media_type === 'image' || selected.asset.media_type === 'video'}
             class:audio-preview-shell={selected.asset.media_type === 'audio'}
+            class:model-preview={selected.model_preview !== null}
             style={selectedPreviewStyle(selected.asset)}
           >
             {#if selected.asset.media_type === 'image'}
@@ -2492,6 +2513,10 @@
                 <!-- svelte-ignore a11y_media_has_caption -->
                 <audio src={actions.open.url} controls preload="metadata"></audio>
               </div>
+            {:else if selected.model_preview}
+              {#key selected.model_preview.url}
+                <ModelViewer url={selected.model_preview.url} format={selected.model_preview.format} />
+              {/key}
             {:else}
               <div class="file-preview">
                 <SelectedIcon size={30} />

@@ -669,6 +669,8 @@ type BatchTagsScope =
       view_directory?: string | null
       search_session?: string | null
       where?: TagWhereClause | null
+      min_size_bytes?: number | null
+      max_size_bytes?: number | null
     }
 ```
 
