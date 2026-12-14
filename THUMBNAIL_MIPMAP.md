@@ -155,6 +155,21 @@ Implemented behavior:
 - Video posters use the same configured sizes as still-image thumbnails.
 - `ffmpeg` generates all eligible poster sizes in one multi-output invocation.
 
+## Model Renders
+
+STL and OBJ assets get square renders (`generate_model_thumbnail` in
+`thumbnails.py`, renderer in `model_render.py`). Sizes are fixed before
+rendering, because the cache check must come first and rendering is the
+expensive step: 256 plus each configured mipmap up to 512 (half the 1024
+render). Their kind is `thumbnail`. A `.blend` borrows its same-stem mesh's
+asset id and fingerprint, so the two share cache files; a per-mesh lock keeps
+two index workers from rendering the same mesh. Writes go through a temp file
+and `os.replace`.
+
+Measured on the real library (4,070 STL/OBJ): median 0.3 s per file, p99 1.9 s,
+about 13 minutes with 2 workers, about 65 MB of cache. Research notes and
+rejected renderers: `trackers/model-thumbnails.md`.
+
 ## Storage And API Shape
 
 The database should be canonical for variant availability. A likely model:

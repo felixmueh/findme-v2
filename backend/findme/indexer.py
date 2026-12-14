@@ -19,6 +19,7 @@ from findme.thumbnails import (
     MediaMetadata,
     ThumbnailError,
     ThumbnailResult,
+    generate_model_thumbnail,
     generate_thumbnail,
     generate_video_poster,
     read_media_metadata,
@@ -1299,11 +1300,7 @@ def _insert_assets(
 
 
 def _needs_thumbnail(pending: PendingAsset) -> bool:
-    if pending.media_type == "video":
-        return True
-    if pending.media_type == "image":
-        return True
-    return False
+    return pending.media_type in {"image", "video", "model"}
 
 
 def _needs_media_metadata(pending: PendingAsset, current: CurrentAsset) -> bool:
@@ -1381,4 +1378,55 @@ def _thumbnail_for(
             mtime_ns=mtime_ns,
             additional_max_edges=additional_thumbnail_mipmaps,
         )
+    if media_type == "model":
+        mesh_path = _model_mesh_for(file_path)
+        if mesh_path is None:
+            return None
+        if mesh_path != file_path:
+            stat = mesh_path.stat()
+            directory = relative_path.rpartition("/")[0]
+            relative_path = f"{directory}/{mesh_path.name}" if directory else mesh_path.name
+            asset_id = asset_id_for(source.id, relative_path)
+            size_bytes, mtime_ns = stat.st_size, stat.st_mtime_ns
+        return generate_model_thumbnail(
+            mesh_path,
+            data_root,
+            asset_id=asset_id,
+            source_id=source.id,
+            relative_path=relative_path,
+            size_bytes=size_bytes,
+            mtime_ns=mtime_ns,
+            additional_max_edges=additional_thumbnail_mipmaps,
+        )
+    return None
+
+
+_RENDERABLE_MODEL_EXTENSIONS = (".stl", ".obj")
+
+
+def _model_mesh_for(file_path: Path) -> Path | None:
+    """The mesh a model's thumbnail is rendered from.
+
+    STL and OBJ files render themselves. Other model files (.blend) use the
+    STL, else OBJ, with the same stem in the same folder: the same rule as
+    `assets.model_preview` uses for the 3D viewer.
+    """
+    if file_path.suffix.lower() in _RENDERABLE_MODEL_EXTENSIONS:
+        return file_path
+    stem = file_path.stem.casefold()
+    siblings: dict[str, Path] = {}
+    with os.scandir(file_path.parent) as scanned:
+        entries = sorted(scanned, key=lambda entry: entry.name)
+        for entry in entries:
+            name = Path(entry.name)
+            extension = name.suffix.lower()
+            if (
+                extension in _RENDERABLE_MODEL_EXTENSIONS
+                and name.stem.casefold() == stem
+                and entry.is_file()
+            ):
+                siblings.setdefault(extension, Path(entry.path))
+    for extension in _RENDERABLE_MODEL_EXTENSIONS:
+        if extension in siblings:
+            return siblings[extension]
     return None

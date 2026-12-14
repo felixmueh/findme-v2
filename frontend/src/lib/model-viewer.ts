@@ -54,9 +54,13 @@ export async function mountModelViewer(
   scene.add(new HemisphereLight(0xffffff, 0x4a4540, 1.6))
 
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, bounds.radius / 100, bounds.radius * 100)
+  // Light and target both ride on the camera, so the light always comes from
+  // the same camera-space direction (0.35, 0.55, 1) whatever the model's scale.
+  // The index-time thumbnails (backend/findme/model_render.py) use the same.
   const headlight = new DirectionalLight(0xffffff, 2.2)
-  headlight.position.set(0.6, 1, 0.4)
-  camera.add(headlight)
+  headlight.position.set(0.35, 0.55, 0)
+  headlight.target.position.set(0, 0, -1)
+  camera.add(headlight, headlight.target)
   scene.add(camera)
 
   const renderer = new WebGLRenderer({ antialias: true })

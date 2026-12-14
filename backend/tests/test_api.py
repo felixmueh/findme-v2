@@ -2363,3 +2363,19 @@ def test_batch_tag_search_scope_respects_size_range(tmp_path: Path) -> None:
     assert response.json()["matched"] == 2
     tagged = search_query(client, {"where": {"tag": "big"}}).json()
     assert sorted(_card_filenames(tagged)) == ["dragon adult.stl", "dragon wyrm.stl"]
+
+
+def test_model_search_results_carry_rendered_thumbnails(tmp_path: Path) -> None:
+    from helpers import box_triangles, write_stl
+
+    write_stl(tmp_path / "models" / "Rangers" / "Ranger.stl", box_triangles(2, 2, 6))
+    (tmp_path / "models" / "Rangers" / "Ranger.blend").write_bytes(b"BLENDER-v279")
+    client = _model_client(tmp_path, {})
+
+    body = search_query(client, {"media_type": "model", "result_shape": "assets"}).json()
+    assets = {asset["filename"]: asset for asset in body["assets"]}
+
+    for filename in ("Ranger.stl", "Ranger.blend"):
+        variants = assets[filename]["thumbnail_variants"]
+        assert [(variant["max_edge"], variant["width"]) for variant in variants] == [(256, 256)]
+        assert client.get(variants[0]["url"]).headers["content-type"] == "image/webp"

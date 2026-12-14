@@ -65,3 +65,57 @@ def directory_query(client: TestClient, params: dict[str, object] | None = None)
     body = dict(params or {})
     body["result_shape"] = "directories"
     return client.post("/api/search/query", json=body)
+
+
+Triangle = tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]
+
+
+def box_triangles(sx: float, sy: float, sz: float) -> list[Triangle]:
+    """The 12 triangles of an axis-aligned box from the origin to (sx, sy, sz)."""
+    corners = [(x, y, z) for x in (0.0, sx) for y in (0.0, sy) for z in (0.0, sz)]
+    quads = [
+        (0, 1, 3, 2), (4, 6, 7, 5),  # x = 0, x = sx
+        (0, 4, 5, 1), (2, 3, 7, 6),  # y = 0, y = sy
+        (0, 2, 6, 4), (1, 5, 7, 3),  # z = 0, z = sz
+    ]
+    triangles: list[Triangle] = []
+    for a, b, c, d in quads:
+        triangles.append((corners[a], corners[b], corners[c]))
+        triangles.append((corners[a], corners[c], corners[d]))
+    return triangles
+
+
+def write_stl(
+    path: Path,
+    triangles: list[Triangle],
+    *,
+    ascii: bool = False,
+    trailing: bytes = b"",
+) -> None:
+    import struct
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if ascii:
+        lines = ["solid test"]
+        for triangle in triangles:
+            lines += ["facet normal 0 0 0", "outer loop"]
+            lines += [f"vertex {x} {y} {z}" for x, y, z in triangle]
+            lines += ["endloop", "endfacet"]
+        lines.append("endsolid test")
+        path.write_text("\n".join(lines) + "\n", encoding="ascii")
+        return
+    data = bytearray(b"\0" * 80 + struct.pack("<I", len(triangles)))
+    for triangle in triangles:
+        data += struct.pack("<3f", 0, 0, 0)
+        for vertex in triangle:
+            data += struct.pack("<3f", *vertex)
+        data += b"\0\0"
+    path.write_bytes(bytes(data) + trailing)
+
+
+def write_obj(path: Path, vertices: list[tuple[float, float, float]], faces: list[str]) -> None:
+    """Write an OBJ; each face is the text after `f `, e.g. `1/1/1 2/2/2 3/3/3 4/4/4`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f"v {x} {y} {z}" for x, y, z in vertices]
+    lines += [f"f {face}" for face in faces]
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")

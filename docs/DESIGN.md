@@ -306,7 +306,13 @@ extensions:
 - `.obj`
 - `.blend`
 
-Models get no generated thumbnails. The selected-asset panel shows an
+STL and OBJ files get index-time thumbnails rendered by a numpy + Pillow
+software rasterizer (`backend/findme/model_render.py`) in the viewer's look, on
+the viewer's dark background, as square `thumbnail` variants at 256 and 512. A
+`.blend` reuses the render of its same-stem STL (else OBJ) in the same folder;
+both assets point at the same cache files. A `.blend` without one has no
+thumbnail, which is not a failure. Files over 512 MiB are reported, not
+rendered. The selected-asset panel shows an
 interactive 3D viewer (Three.js, loaded only when a model is selected) for STL
 and OBJ files. A `.blend` cannot be read in the browser, so the viewer shows the
 STL or OBJ with the same stem in the same folder when one exists; a `.blend`

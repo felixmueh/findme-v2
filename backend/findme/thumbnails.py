@@ -3,11 +3,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 import tempfile
+import threading
 
 from PIL import Image, UnidentifiedImageError
+
+from findme.model_render import MODEL_RENDER_SIZE, ModelRenderError, render_model
 
 
 THUMBNAIL_MAX_SIZE = (256, 256)
@@ -15,6 +19,12 @@ BASE_THUMBNAIL_SIZE = 256
 THUMBNAIL_QUALITY = 82
 THUMBNAIL_WEBP_METHOD = 2
 VIDEO_POSTER_TIMEOUT_SECONDS = 30.0
+# Rendering peaks at about 4x the file size in memory; the largest real STL is 179 MB.
+MODEL_MAX_BYTES = 512 * 2**20
+# One lock per mesh: a .blend and its sibling STL can be in different index
+# worker threads at once, and only one of them should render.
+_model_render_locks: dict[str, threading.Lock] = {}
+_model_render_locks_guard = threading.Lock()
 
 
 class ThumbnailError(RuntimeError):
@@ -192,6 +202,111 @@ def generate_video_poster(
         raise ThumbnailError(
             f"could not generate video poster thumbnail for {source_path}: {exc}"
         ) from exc
+
+
+def generate_model_thumbnail(
+    mesh_path: Path,
+    data_root: Path,
+    *,
+    asset_id: str,
+    source_id: str,
+    relative_path: str,
+    size_bytes: int,
+    mtime_ns: int,
+    additional_max_edges: tuple[int, ...] = (),
+) -> ThumbnailResult:
+    """Render square thumbnails of an STL/OBJ mesh.
+
+    The ids and fingerprint are the mesh's own, so a .blend that borrows its
+    sibling mesh's render shares the mesh's cache files.
+    """
+    sizes = _model_thumbnail_sizes(additional_max_edges)
+    paths = {
+        size: thumbnail_cache_path(
+            data_root,
+            asset_id=asset_id,
+            source_id=source_id,
+            relative_path=relative_path,
+            size_bytes=size_bytes,
+            mtime_ns=mtime_ns,
+            max_edge=size,
+        )
+        for size in sizes
+    }
+    with _model_render_locks_guard:
+        lock = _model_render_locks.setdefault(f"{asset_id}-{size_bytes}-{mtime_ns}", threading.Lock())
+    with lock:
+        return _model_thumbnail_variants(mesh_path, paths, size_bytes=size_bytes)
+
+
+def _model_thumbnail_variants(
+    mesh_path: Path,
+    paths: dict[int, Path],
+    *,
+    size_bytes: int,
+) -> ThumbnailResult:
+    sizes = tuple(sorted(paths))
+    if all(path.is_file() for path in paths.values()):
+        variants = tuple(
+            _read_existing_variant(paths[size], size, "thumbnail") for size in sizes
+        )
+        baseline = _baseline_variant(variants)
+        return ThumbnailResult(
+            baseline.path, baseline.width, baseline.height, generated=False, variants=variants
+        )
+    if size_bytes > MODEL_MAX_BYTES:
+        raise ThumbnailError(
+            f"could not render model thumbnail for {mesh_path}: file is too large "
+            f"({size_bytes} bytes, limit {MODEL_MAX_BYTES})"
+        )
+    try:
+        render = render_model(mesh_path)
+    except (ModelRenderError, ValueError, OSError) as exc:
+        raise ThumbnailError(f"could not render model thumbnail for {mesh_path}: {exc}") from exc
+
+    variants: list[ThumbnailVariant] = []
+    current = render
+    for size in sorted(sizes, reverse=True):
+        current = current.resize((size, size), resample=Image.Resampling.LANCZOS)
+        _save_webp_atomic(current, paths[size])
+        variants.append(
+            ThumbnailVariant(
+                path=paths[size],
+                width=size,
+                height=size,
+                max_edge=size,
+                kind="thumbnail",
+                generated=True,
+            )
+        )
+    ordered = tuple(sorted(variants, key=lambda variant: variant.max_edge))
+    baseline = _baseline_variant(ordered)
+    return ThumbnailResult(
+        baseline.path, baseline.width, baseline.height, generated=True, variants=ordered
+    )
+
+
+def _model_thumbnail_sizes(additional_max_edges: tuple[int, ...]) -> tuple[int, ...]:
+    # Renders are square; sizes above half the render size would only upscale
+    # the crop. A selected model gets the live 3D viewer anyway.
+    sizes = {BASE_THUMBNAIL_SIZE}
+    sizes.update(size for size in additional_max_edges if size <= MODEL_RENDER_SIZE // 2)
+    return tuple(sorted(sizes))
+
+
+def _save_webp_atomic(image: Image.Image, path: Path) -> None:
+    """Write via a temp file so a concurrent reader never sees a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=f".{path.name}-", suffix=".tmp", delete=False
+    ) as handle:
+        temp_path = Path(handle.name)
+    try:
+        image.save(temp_path, "WEBP", quality=THUMBNAIL_QUALITY, method=THUMBNAIL_WEBP_METHOD)
+        os.replace(temp_path, path)
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
 
 
 def _extract_first_video_frame(ffmpeg: str, source_path: Path, cache_dir: Path) -> Path:
