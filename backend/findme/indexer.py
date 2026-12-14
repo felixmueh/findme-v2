@@ -30,6 +30,7 @@ POWERWALK_THREADS = 32
 IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 VIDEO_EXTENSIONS = frozenset({".webm", ".mp4"})
 AUDIO_EXTENSIONS = frozenset({".mp3", ".ogg", ".wav", ".aif", ".aiff", ".m4a", ".flac"})
+MODEL_EXTENSIONS = frozenset({".stl", ".obj", ".blend"})
 IGNORED_DIRS = frozenset({".findme"})
 
 
@@ -1341,6 +1342,8 @@ def _media_type(extension: str) -> str:
         return "video"
     if extension in AUDIO_EXTENSIONS:
         return "audio"
+    if extension in MODEL_EXTENSIONS:
+        return "model"
     return "other"
 
 

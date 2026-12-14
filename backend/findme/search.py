@@ -190,6 +190,7 @@ class SearchIndex:
     asset_directory_keys: tuple[tuple[tuple[str, str], ...], ...]
     asset_directory_ids: np.ndarray
     asset_path_sort_ranks: np.ndarray
+    asset_size_bytes: np.ndarray
     directory_runtime: _DirectoryRuntime
     source_display_names: dict[str, str]
     source_sort_keys: dict[str, tuple[int, str, str]]
@@ -238,6 +239,7 @@ class SearchIndex:
             asset_directory_keys=_asset_directory_keys(assets),
             asset_directory_ids=_asset_directory_ids(assets, directory_runtime.id_by_key),
             asset_path_sort_ranks=_asset_path_sort_ranks(assets),
+            asset_size_bytes=_asset_size_bytes(assets),
             directory_runtime=directory_runtime,
             source_display_names=source_display_names,
             source_sort_keys=source_sort_keys,
@@ -293,6 +295,7 @@ class SearchIndex:
                 directory_runtime.id_by_key,
             ),
             asset_path_sort_ranks=_asset_path_sort_ranks(snapshot.assets),
+            asset_size_bytes=_asset_size_bytes(snapshot.assets),
             directory_runtime=directory_runtime,
             source_display_names=snapshot.source_display_names,
             source_sort_keys=snapshot.source_sort_keys,
@@ -512,6 +515,19 @@ class SearchIndex:
             preferences=preferences,
         )
         return asset_indexes
+
+    def order_asset_indexes_by_size(
+        self,
+        asset_indexes: np.ndarray,
+        *,
+        descending: bool,
+    ) -> np.ndarray:
+        """Reorder asset indexes by file size; equal sizes keep path order."""
+        sizes = self.asset_size_bytes[asset_indexes]
+        order = np.lexsort(
+            (self.asset_path_sort_ranks[asset_indexes], -sizes if descending else sizes)
+        )
+        return asset_indexes[order]
 
     def compile_preferences(
         self,
@@ -1713,6 +1729,14 @@ def _asset_path_sort_ranks(assets: tuple[SearchCorpusAsset, ...]) -> np.ndarray:
     ):
         ranks[asset.asset_index] = rank
     return ranks
+
+
+def _asset_size_bytes(assets: tuple[SearchCorpusAsset, ...]) -> np.ndarray:
+    return np.fromiter(
+        (asset.size_bytes for asset in assets),
+        dtype=np.int64,
+        count=len(assets),
+    )
 
 
 def _count_array_to_dict(

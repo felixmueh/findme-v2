@@ -127,6 +127,41 @@ def _thumbnail_variants_for_asset(
     )
 
 
+_VIEWABLE_MODEL_FORMATS = {".stl": "stl", ".obj": "obj"}
+
+
+def model_preview(db: sqlite3.Connection, asset: AssetRecord) -> dict[str, str] | None:
+    """Return the mesh file the 3D viewer shows for a model asset.
+
+    STL and OBJ files show themselves. Other model files, such as .blend,
+    show the STL (else OBJ) with the same stem in the same folder.
+    """
+    if asset.media_type != "model":
+        return None
+    own_format = _VIEWABLE_MODEL_FORMATS.get(asset.extension)
+    if own_format is not None:
+        return {"url": f"/api/assets/{asset.asset_id}/file", "format": own_format}
+    row = db.execute(
+        """
+        SELECT asset_id, extension
+        FROM assets
+        WHERE source_id = ?
+          AND directory = ?
+          AND stem = ? COLLATE NOCASE
+          AND extension IN ('.stl', '.obj')
+        ORDER BY extension = '.stl' DESC
+        LIMIT 1
+        """,
+        (asset.source_id, asset.directory, asset.stem),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "url": f"/api/assets/{row['asset_id']}/file",
+        "format": _VIEWABLE_MODEL_FORMATS[row["extension"]],
+    }
+
+
 def asset_actions(config: AppConfig, asset: AssetRecord) -> dict[str, object]:
     source = _source_for(config, asset.source_id)
     file_url = f"/api/assets/{asset.asset_id}/file"

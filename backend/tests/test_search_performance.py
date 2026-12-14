@@ -365,6 +365,7 @@ def _search_index_for_assets(assets: tuple[SearchCorpusAsset, ...]) -> SearchInd
             directory_runtime.id_by_key,
         ),
         asset_path_sort_ranks=search_module._asset_path_sort_ranks(assets),
+        asset_size_bytes=search_module._asset_size_bytes(assets),
         directory_runtime=directory_runtime,
         source_display_names=source_display_names,
         source_sort_keys=source_sort_keys,

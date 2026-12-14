@@ -2212,3 +2212,137 @@ def test_search_revision_registry_forgets_sessions_idle_past_timeout() -> None:
     registry.control("other-tab", 1)
 
     assert not registry.control("idle-tab", 1).is_cancelled()
+
+
+def _model_client(tmp_path: Path, files: dict[str, int]) -> TestClient:
+    source_root = tmp_path / "models"
+    for relative_path, size in files.items():
+        path = source_root / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * size)
+    config = AppConfig(
+        data_root=tmp_path / "data",
+        sources=(
+            SourceConfig(
+                id="models",
+                display_name="Models",
+                root=source_root,
+                priority=10,
+                media_extensions=frozenset({".stl", ".obj", ".blend"}),
+            ),
+        ),
+    )
+    db_path = tmp_path / "findme.sqlite3"
+    with connect(db_path) as db:
+        initialize_database(db)
+        index_sources(db, config)
+    rebuild_search_corpus(config, db_path)
+    return TestClient(create_app(config, db_path))
+
+
+def _card_filenames(body: dict[str, object]) -> list[str]:
+    return [_card_asset(card)["filename"] for card in body["cards"]]  # type: ignore[union-attr]
+
+
+SIZED_MODELS = {
+    "dragon wyrm.stl": 5000,
+    "dragon hatchling.stl": 100,
+    "dragon adult.stl": 1000,
+    "goblin chief.stl": 9000,
+}
+
+
+def test_search_query_sorts_browse_and_search_results_by_size(tmp_path: Path) -> None:
+    client = _model_client(tmp_path, SIZED_MODELS)
+
+    assert _card_filenames(search_query(client, {"sort": "size_desc"}).json()) == [
+        "goblin chief.stl",
+        "dragon wyrm.stl",
+        "dragon adult.stl",
+        "dragon hatchling.stl",
+    ]
+    assert _card_filenames(search_query(client, {"sort": "size_asc"}).json()) == [
+        "dragon hatchling.stl",
+        "dragon adult.stl",
+        "dragon wyrm.stl",
+        "goblin chief.stl",
+    ]
+    searched = search_query(client, {"q": "dragon", "sort": "size_desc"}).json()
+    assert searched["total"] == 3
+    assert _card_filenames(searched) == [
+        "dragon wyrm.stl",
+        "dragon adult.stl",
+        "dragon hatchling.stl",
+    ]
+    paged = search_query(
+        client, {"q": "dragon", "sort": "size_asc", "limit": 2, "offset": 1}
+    ).json()
+    assert _card_filenames(paged) == ["dragon adult.stl", "dragon wyrm.stl"]
+    flat = search_query(
+        client, {"q": "dragon", "sort": "size_asc", "result_shape": "assets"}
+    ).json()
+    assert [asset["filename"] for asset in flat["assets"]] == [
+        "dragon hatchling.stl",
+        "dragon adult.stl",
+        "dragon wyrm.stl",
+    ]
+
+
+def test_search_query_filters_by_size_range(tmp_path: Path) -> None:
+    client = _model_client(tmp_path, SIZED_MODELS)
+
+    browsed = search_query(
+        client, {"min_size_bytes": 500, "max_size_bytes": 6000, "sort": "size_asc"}
+    ).json()
+    assert browsed["total"] == 2
+    assert _card_filenames(browsed) == ["dragon adult.stl", "dragon wyrm.stl"]
+
+    searched = search_query(client, {"q": "dragon", "min_size_bytes": 1000}).json()
+    assert sorted(_card_filenames(searched)) == ["dragon adult.stl", "dragon wyrm.stl"]
+
+    directories = directory_query(client, {"max_size_bytes": 1000}).json()["directories"]
+    root = next(row for row in directories if row["path"] == "")
+    assert root["matched_asset_count"] == 2
+
+    invalid = search_query(client, {"min_size_bytes": 10, "max_size_bytes": 5})
+    assert invalid.status_code == 400
+
+
+def test_model_assets_have_model_media_type_and_preview_file(tmp_path: Path) -> None:
+    client = _model_client(
+        tmp_path,
+        {
+            "Rangers/Ranger.stl": 10,
+            "Rangers/Ranger.blend": 10,
+            "Rangers/Ranger.blend1": 10,
+            "Rangers/Lonely.blend": 10,
+            "Props/Box.OBJ": 10,
+        },
+    )
+
+    body = search_query(client, {"media_type": "model", "result_shape": "assets"}).json()
+    assets = {asset["relative_path"]: asset for asset in body["assets"]}
+    assert sorted(assets) == [
+        "Props/Box.OBJ",
+        "Rangers/Lonely.blend",
+        "Rangers/Ranger.blend",
+        "Rangers/Ranger.stl",
+    ]
+    assert {asset["media_type"] for asset in assets.values()} == {"model"}
+
+    def preview(relative_path: str):
+        asset_id = assets[relative_path]["asset_id"]
+        return client.get(f"/api/assets/{asset_id}").json()["model_preview"]
+
+    stl_id = assets["Rangers/Ranger.stl"]["asset_id"]
+    assert preview("Rangers/Ranger.stl") == {
+        "url": f"/api/assets/{stl_id}/file",
+        "format": "stl",
+    }
+    assert preview("Rangers/Ranger.blend") == {
+        "url": f"/api/assets/{stl_id}/file",
+        "format": "stl",
+    }
+    assert preview("Rangers/Lonely.blend") is None
+    box_id = assets["Props/Box.OBJ"]["asset_id"]
+    assert preview("Props/Box.OBJ") == {"url": f"/api/assets/{box_id}/file", "format": "obj"}

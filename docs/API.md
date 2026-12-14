@@ -45,7 +45,7 @@ type SearchMode = "strict" | "fuzzy" | "domain"
 ### Media Type
 
 ```ts
-type MediaType = "image" | "video" | "audio" | "other"
+type MediaType = "image" | "video" | "audio" | "model" | "other"
 ```
 
 ### Tag
@@ -418,7 +418,10 @@ type SearchQueryRequest = {
   view_directory?: string | null
   search_session?: string | null
   search_revision?: number | null
-  media_type?: "image" | "video" | "audio" | "other" | null
+  media_type?: "image" | "video" | "audio" | "model" | "other" | null
+  min_size_bytes?: number | null
+  max_size_bytes?: number | null
+  sort?: "relevance" | "size_desc" | "size_asc"
   where?: TagWhereClause | null
   result_shape?: "cards" | "assets" | "directories"
   include_directories?: boolean
@@ -446,7 +449,14 @@ Scope rules:
 - `view_*` scope cannot be combined with `source_id`, `directory`, or
   `directory_prefix`.
 - `directory` is an exact directory path. `directory_prefix` is a subtree.
-- `media_type` and `where` are applied to both search and browse.
+- `media_type`, `where`, `min_size_bytes` and `max_size_bytes` are applied to
+  both search and browse, and to directory match counts. Size bounds are
+  inclusive; `min_size_bytes` above `max_size_bytes` returns `400`.
+- `sort` defaults to `"relevance"`: search order for queries, path order for
+  browse. `"size_desc"` and `"size_asc"` order every match by file size, so the
+  query only decides which assets match; equal sizes keep path order. A
+  collection card sits where its first member falls in that order. Sorted card
+  `total` counts cards.
 - Use `search_revision` with a stable `search_session` to let the backend return
   `204` for older superseded searches.
 
@@ -560,8 +570,14 @@ Response:
 {
   asset: Asset
   actions: AssetActions
+  model_preview: { url: string; format: "stl" | "obj" } | null
 }
 ```
+
+`model_preview` names the mesh file the 3D viewer loads for a `model` asset.
+STL and OBJ files point at themselves; a `.blend` points at the STL (else OBJ)
+with the same stem in the same folder, or is `null` when there is none. It is
+`null` for every other media type.
 
 Notes:
 

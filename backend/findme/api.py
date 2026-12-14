@@ -23,6 +23,7 @@ from findme.assets import (
     asset_actions,
     asset_response,
     get_asset,
+    model_preview,
     thumbnail_variant_response,
 )
 from findme.config import AppConfig
@@ -124,7 +125,10 @@ class SearchQueryRequest(BaseModel):
     view_directory: str | None = None
     search_session: str | None = None
     search_revision: int | None = None
-    media_type: Literal["image", "video", "audio", "other"] | None = None
+    media_type: Literal["image", "video", "audio", "model", "other"] | None = None
+    min_size_bytes: int | None = Field(default=None, ge=0)
+    max_size_bytes: int | None = Field(default=None, ge=0)
+    sort: Literal["relevance", "size_desc", "size_asc"] = "relevance"
     where: dict[str, Any] | None = None
     result_shape: Literal["cards", "assets", "directories"] = "cards"
     include_directories: bool = False
@@ -612,6 +616,72 @@ def create_app(
                 for asset_id in page_asset_ids
             ], total
 
+    def size_sorted_page(
+        *,
+        query: str,
+        mode: SearchMode,
+        source_id: str | None,
+        directory: str | None,
+        directory_prefix: str | None,
+        preferences,
+        domain_vocabulary,
+        descending: bool,
+        result_shape: Literal["cards", "assets"],
+        offset: int,
+        limit: int,
+        control: SearchControl | None,
+    ) -> dict[str, object]:
+        # Every match counts once the order is by size: relevance only decides
+        # membership, so the whole filtered match set is ordered and paged.
+        asset_indexes = search_index.order_asset_indexes_by_size(
+            search_index.search_asset_index_array(
+                query,
+                source_id=source_id,
+                directory=directory,
+                directory_prefix=directory_prefix,
+                preferences=preferences,
+                domain_vocabulary=domain_vocabulary,
+                mode=mode,
+                control=control,
+            ),
+            descending=descending,
+        )
+        if result_shape == "assets":
+            page_asset_ids = tuple(
+                search_index.assets[int(asset_index)].asset_id
+                for asset_index in asset_indexes[offset : offset + limit]
+            )
+            tags_by_asset_id = _tags_by_asset_id_for_page_asset_ids(
+                metadata_database_path,
+                page_asset_ids,
+            )
+            with connect(database_path) as db:
+                items = [
+                    _asset_query_response(
+                        config,
+                        _load_asset_or_404(db, config, asset_id),
+                        tags_by_asset_id.get(asset_id, []),
+                    )
+                    for asset_id in page_asset_ids
+                ]
+            key: str = "assets"
+            total = len(asset_indexes)
+        else:
+            cards, total = card_resolver.page_for_asset_index_array(
+                asset_indexes,
+                offset=offset,
+                limit=limit,
+            )
+            items = _cards_with_tags(metadata_database_path, cards)
+            key = "cards"
+        next_offset = offset + len(items)
+        return {
+            key: items,
+            "total": total,
+            "next_offset": next_offset,
+            "has_more": _has_more(next_offset, total),
+        }
+
     def _asset_ids_for_batch_scope(scope: BatchTagsScope) -> tuple[str, ...]:
         if scope.kind == "folder":
             if scope.source_id is None:
@@ -725,6 +795,8 @@ def create_app(
                 search_index,
                 media_type=request.media_type,
                 where=request.where,
+                min_size_bytes=request.min_size_bytes,
+                max_size_bytes=request.max_size_bytes,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -790,6 +862,21 @@ def create_app(
                     )
             if request.result_shape == "directories":
                 payload: dict[str, object] = {}
+            elif request.sort != "relevance":
+                payload = size_sorted_page(
+                    query=trimmed_query,
+                    mode=request.mode,
+                    source_id=source_id,
+                    directory=directory,
+                    directory_prefix=directory_prefix,
+                    preferences=preferences,
+                    domain_vocabulary=domain_vocabulary,
+                    descending=request.sort == "size_desc",
+                    result_shape=request.result_shape,
+                    offset=request.offset,
+                    limit=request.limit,
+                    control=control,
+                )
             elif request.result_shape == "assets":
                 assets, total = asset_page_for_query(
                     query=trimmed_query,
@@ -1027,9 +1114,14 @@ def create_app(
     def asset_detail(asset_id: str) -> dict[str, object]:
         with connect(database_path) as db:
             asset = _load_asset_or_404(db, config, asset_id)
+            preview = model_preview(db, asset)
         response = asset_response(asset)
         response["tags"] = _tags_for_asset_response(metadata_database_path, asset)
-        return {"asset": response, "actions": asset_actions(config, asset)}
+        return {
+            "asset": response,
+            "actions": asset_actions(config, asset),
+            "model_preview": preview,
+        }
 
     @app.put("/api/assets/{asset_id}/tags")
     def update_asset_tags(
@@ -1261,8 +1353,20 @@ def _asset_filter_mask(
     *,
     media_type: str | None,
     where: dict[str, Any] | None,
+    min_size_bytes: int | None = None,
+    max_size_bytes: int | None = None,
 ) -> np.ndarray | None:
     masks: list[np.ndarray] = []
+    if (
+        min_size_bytes is not None
+        and max_size_bytes is not None
+        and min_size_bytes > max_size_bytes
+    ):
+        raise ValueError("min_size_bytes must not exceed max_size_bytes")
+    if min_size_bytes is not None:
+        masks.append(search_index.asset_size_bytes >= min_size_bytes)
+    if max_size_bytes is not None:
+        masks.append(search_index.asset_size_bytes <= max_size_bytes)
     if media_type is not None:
         masks.append(
             np.fromiter(

@@ -299,6 +299,20 @@ V1 should support common image and VTT media assets:
 - `.m4a`
 - `.flac`
 
+3D model files are indexed as media type `model` when a source lists their
+extensions:
+
+- `.stl`
+- `.obj`
+- `.blend`
+
+Models get no generated thumbnails. The selected-asset panel shows an
+interactive 3D viewer (Three.js, loaded only when a model is selected) for STL
+and OBJ files. A `.blend` cannot be read in the browser, so the viewer shows the
+STL or OBJ with the same stem in the same folder when one exists; a `.blend`
+without one has no preview. Rendering `.blend` files would need Blender on the
+server and is out of scope.
+
 Static images should get generated thumbnails.
 
 Animated/video assets should get representative poster thumbnails. Playback/preview can happen only when explicitly opened or selected.
@@ -527,6 +541,11 @@ server `where` expression. Active tag filters apply to search, browsing,
 directory state, and all-results batch tagging. Include tags default to
 `All` matching. A compact `All | Any` control can switch included tags between
 AND and OR semantics, while excluded tags always remain mandatory NOT clauses.
+
+Results can be filtered by a file size range and sorted by size, largest or
+smallest first, from the toolbar. Both apply to search and browse; size bounds
+also narrow directory match counts. A size sort orders every match, so the query
+only decides membership, not order.
 
 Applying a tag to many assets should hash only the assets that receive metadata.
 The operation can be explicit and progress-reporting if needed; it should not
