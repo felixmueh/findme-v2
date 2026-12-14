@@ -39,6 +39,7 @@
   import SearchLaneTabs, { type SearchMode } from './lib/SearchLaneTabs.svelte'
   import SizeControls, { type SizeFilter } from './lib/SizeControls.svelte'
   import ModelViewer from './lib/ModelViewer.svelte'
+  import PanelResizer from './lib/PanelResizer.svelte'
   import type { ModelFormat } from './lib/model-viewer'
   import { formatBytes } from './lib/size-filter'
 
@@ -248,6 +249,13 @@
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random()}`
   let gridCardsPerRow = $state(gridCardsPerRowDefault)
+  const assetPanelWidthDefault = 310
+  const assetPanelWidthMin = 260
+  let assetPanelWidth = $state(assetPanelWidthDefault)
+  let windowWidth = $state(window.innerWidth)
+  // Leave room for the folder panel (280 px) and a usable result grid.
+  const assetPanelWidthMax = $derived(Math.max(assetPanelWidthMin, windowWidth - 280 - 240))
+  const effectiveAssetPanelWidth = $derived(Math.min(assetPanelWidth, assetPanelWidthMax))
 
   const selectedAssetId = $derived(selected?.asset.asset_id ?? '')
   const selectedDirectoryKey = $derived(
@@ -2076,7 +2084,7 @@
 
 </script>
 
-<svelte:window onkeydown={handleKeydown} onclick={closeFolderContextMenu} />
+<svelte:window bind:innerWidth={windowWidth} onkeydown={handleKeydown} onclick={closeFolderContextMenu} />
 
 {#if hoverAudioUrl}
   <!-- svelte-ignore a11y_media_has_caption -->
@@ -2278,7 +2286,11 @@
   {/if}
 
   <section class="workspace">
-    <section class="main-region" aria-label="Assets">
+    <section
+      class="main-region"
+      aria-label="Assets"
+      style={`--asset-panel-width: ${effectiveAssetPanelWidth}px`}
+    >
       <div class="tile-grid" bind:this={tileGridElement} style={gridWidthStyle} onwheel={scrollTileGridWithWheel}>
         {#each visibleEntries as entry (visibleEntryKey(entry))}
           {#if entry.kind === 'collection'}
@@ -2477,6 +2489,13 @@
       {#if selected}
         {@const SelectedIcon = assetIcon(selected.asset)}
         {@const actions = selected.actions}
+        <PanelResizer
+          width={effectiveAssetPanelWidth}
+          min={assetPanelWidthMin}
+          max={assetPanelWidthMax}
+          defaultWidth={assetPanelWidthDefault}
+          onResize={(width) => (assetPanelWidth = width)}
+        />
         <aside class="asset-panel" aria-label="Selected asset">
           <div
             class="preview"

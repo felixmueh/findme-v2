@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Maximize2, Minimize2 } from 'lucide-svelte'
   import type { ModelFormat } from './model-viewer'
 
   type Props = {
@@ -10,6 +11,20 @@
 
   let container = $state<HTMLDivElement>()
   let status = $state<'loading' | 'ready' | 'error'>('loading')
+  let fullscreen = $state(false)
+
+  $effect(() => {
+    const update = () => {
+      fullscreen = document.fullscreenElement !== null && document.fullscreenElement === container
+    }
+    document.addEventListener('fullscreenchange', update)
+    return () => document.removeEventListener('fullscreenchange', update)
+  })
+
+  function toggleFullscreen() {
+    if (fullscreen) void document.exitFullscreen()
+    else void container?.requestFullscreen()
+  }
 
   $effect(() => {
     const target = container
@@ -46,4 +61,17 @@
   {:else if status === 'error'}
     <span class="model-viewer-status">Could not load model</span>
   {/if}
+  <button
+    class="model-viewer-fullscreen"
+    type="button"
+    aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+    title={fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen'}
+    onclick={toggleFullscreen}
+  >
+    {#if fullscreen}
+      <Minimize2 size={16} />
+    {:else}
+      <Maximize2 size={16} />
+    {/if}
+  </button>
 </div>

@@ -638,7 +638,24 @@ a:focus-visible {
 }
 
 .asset-panel {
-  width: 310px;
+  width: var(--asset-panel-width, 310px);
+}
+
+.panel-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--asset-panel-width, 310px) - 4px);
+  z-index: 4;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panel-resizer:hover,
+.panel-resizer:focus-visible {
+  background: color-mix(in srgb, var(--accent), transparent 55%);
+  outline: none;
 }
 
 .hover-preview {
@@ -773,6 +790,30 @@ a:focus-visible {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.model-viewer-fullscreen {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.35);
+  color: #e7e5e4;
+  cursor: pointer;
+}
+
+.model-viewer-fullscreen:hover {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.model-viewer:fullscreen {
+  background: #2b2d31;
 }
 
 .model-viewer-status {
@@ -1707,6 +1748,14 @@ button.folder-row.retained {
   .folder-panel {
     border-left: 0;
     border-top: 1px solid var(--border);
+  }
+
+  .asset-panel {
+    width: auto;
+  }
+
+  .panel-resizer {
+    display: none;
   }
 
   .folder-panel {
